@@ -5,6 +5,7 @@ import '../models/json.dart';
 import '../models/points.dart';
 import '../models/reviews.dart';
 import '../models/shop.dart';
+import '../models/subscriptions.dart';
 import 'api_client.dart';
 import 'proof.dart';
 import 'validators.dart';
@@ -415,4 +416,75 @@ class PetbfApi {
       ),
     ),
   );
+
+  // ---------- Suscripciones (con sesión) ----------
+
+  Future<Page<Subscription>> subscriptions({
+    int page = 1,
+    int pageSize = 20,
+  }) async => Page.fromJson(
+    asJson(
+      await client.get(
+        '/subscriptions',
+        auth: true,
+        query: {'page': '$page', 'pageSize': '$pageSize'},
+      ),
+    ),
+    Subscription.fromJson,
+  );
+
+  /// Crea la suscripción y, en el acto, su primer pedido.
+  Future<Subscription> createSubscription({
+    required String variantId,
+    required int quantity,
+    required int intervalDays,
+    required String addressId,
+    required String shippingZoneId,
+    required String paymentMethodId,
+  }) async => Subscription.fromJson(
+    asJson(
+      await client.post(
+        '/subscriptions',
+        body: {
+          'variantId': variantId,
+          'quantity': quantity,
+          'intervalDays': intervalDays,
+          'addressId': addressId,
+          'shippingZoneId': shippingZoneId,
+          'paymentMethodId': paymentMethodId,
+        },
+      ),
+    ),
+  );
+
+  Future<Subscription> updateSubscription(
+    String id, {
+    required int quantity,
+    required int intervalDays,
+  }) async => Subscription.fromJson(
+    asJson(
+      await client.patch(
+        '/subscriptions/${Uri.encodeComponent(id)}',
+        body: {'quantity': quantity, 'intervalDays': intervalDays},
+      ),
+    ),
+  );
+
+  Future<Subscription> pauseSubscription(String id) =>
+      _subscriptionAction(id, 'pause');
+
+  Future<Subscription> resumeSubscription(String id) =>
+      _subscriptionAction(id, 'resume');
+
+  Future<Subscription> cancelSubscription(String id) =>
+      _subscriptionAction(id, 'cancel');
+
+  Future<Subscription> _subscriptionAction(String id, String action) async =>
+      Subscription.fromJson(
+        asJson(
+          await client.post(
+            '/subscriptions/${Uri.encodeComponent(id)}/$action',
+          ),
+        ),
+      );
 }

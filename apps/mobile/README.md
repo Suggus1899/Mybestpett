@@ -18,6 +18,7 @@ BCV, compra solo con cuenta, pago reportado y verificado por el equipo.
 | Checkout | Dirección (o crear una), zonas que llegan a ese estado, cupón de descuento (se prueba con la API y muestra el motivo si no aplica), puntos (de 100 en 100, hasta el saldo y lo que cuestan los productos), método de pago con el monto estimado en su moneda, términos |
 | Pedido | Instrucciones de pago, plazo de 2 horas con cuenta regresiva, reportar pago con comprobante (JPG, PNG, WebP o PDF de hasta 5 MB), cancelar, guía de envío e historial |
 | Puntos | Saldo y movimientos (ganados, usados, devueltos, descontados por reembolso, ajustes) en Cuenta › Mis puntos; 100 puntos = 1 $; se ganan al recibir el pedido y se devuelven al cancelar |
+| Suscripciones | En la ficha de alimento y arena: «Recibirlo cada cierto tiempo» (1 a 10 unidades, cada 2 semanas a 2 meses, dirección, envío y método de pago); crea el primer pedido en el acto (24 h para pagar). En Cuenta › Mis suscripciones: cambiar, pausar, reanudar y cancelar, con el motivo si el sistema la pausó |
 | Devoluciones | Hasta 3 días después de la entrega, por unidades y con motivo; alimento e higiene quedan fuera; estado y reembolso en el pedido |
 | Cuenta | Entrar, crear cuenta, direcciones (máx. 10) y cerrar sesión |
 
@@ -70,13 +71,13 @@ Sin conexión, la sesión guardada no se borra y cada pantalla ofrece reintentar
 
 ```bash
 flutter analyze
-flutter test                     # 338 pruebas, sin red
+flutter test                     # 388 pruebas, sin red
 ```
 
 - `test/core`: dinero, formatos, validaciones, cliente HTTP (renovación, 401, errores) y lectura del JSON.
 - `test/flows`: la app completa en un teléfono de 390×844 sobre una API falsa en memoria
   (`test/support/fake_backend.dart`): entrar, registro, catálogo, carrito, checkout,
-  pedidos, reporte de pago, comprobantes, devoluciones, reseñas, recomendados, combos, cupones, puntos y direcciones, con sus
+  pedidos, reporte de pago, comprobantes, devoluciones, reseñas, recomendados, combos, cupones, puntos, suscripciones y direcciones, con sus
   validaciones y errores.
 
 Prueba de contrato contra la API real (la corre CI con datos de ejemplo):
@@ -102,6 +103,7 @@ repite y que cancelar el pedido libera su uso. Además comprueba que el monto en
 Bs que calcula la app es el mismo que fija la API. Con `CONTRACT_DATABASE_URL`
 también canjea puntos en un pedido, comprueba el saldo y el movimiento, y que
 cancelar devuelve los puntos; sin ella, prueba solo lo que no necesita saldo.
+También crea, cambia, pausa, reanuda y cancela una suscripción (los productos de ejemplo del seed son suscribibles) y comprueba los límites de unidades y frecuencia.
 
 CI (`.github/workflows/ci.yml`, job `mobile`) corre formato, análisis, pruebas,
 contrato y compila un APK de debug que queda como artefacto durante 7 días.

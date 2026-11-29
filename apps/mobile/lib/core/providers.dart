@@ -7,6 +7,7 @@ import '../models/reviews.dart';
 import '../models/json.dart';
 import '../models/points.dart';
 import '../models/shop.dart';
+import '../models/subscriptions.dart';
 import 'api_client.dart';
 import 'petbf_api.dart';
 import 'proof.dart';
@@ -349,6 +350,42 @@ final ordersProvider =
     NotifierProvider.autoDispose<OrdersNotifier, PagedState<OrderSummary>>(
       OrdersNotifier.new,
     );
+
+// ---------- Suscripciones (con sesión) ----------
+
+/// Las suscripciones vivas (las canceladas no se listan).
+class SubscriptionsNotifier extends PagedNotifier<Subscription> {
+  @override
+  PagedState<Subscription> build() {
+    ref.watch(sessionProvider.select((s) => s.value?.id));
+    return super.build();
+  }
+
+  @override
+  Future<Page<Subscription>> fetch(int page) =>
+      ref.read(apiProvider).subscriptions(page: page);
+
+  /// Cambia una suscripción por la que devolvió la API; si ya está cancelada,
+  /// sale de la lista.
+  void replace(Subscription updated) {
+    final gone = updated.status == SubscriptionStatus.cancelled;
+    state = state.copyWith(
+      items: [
+        for (final s in state.items)
+          if (s.id != updated.id) s else if (!gone) updated,
+      ],
+      total: gone && state.items.any((s) => s.id == updated.id)
+          ? state.total - 1
+          : null,
+    );
+  }
+}
+
+final subscriptionsProvider =
+    NotifierProvider.autoDispose<
+      SubscriptionsNotifier,
+      PagedState<Subscription>
+    >(SubscriptionsNotifier.new);
 
 // ---------- Puntos (con sesión) ----------
 
