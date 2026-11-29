@@ -259,6 +259,22 @@ class _ProductViewState extends ConsumerState<_ProductView> {
                 Text('Descripción', style: text.titleSmall),
                 const SizedBox(height: 6),
                 Text(p.description),
+                if (p.subscribable && available) ...[
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: () => context.push(
+                      Uri(
+                        path: '/cuenta/suscripciones/nueva',
+                        queryParameters: {
+                          'producto': p.slug,
+                          'presentacion': variant!.id,
+                        },
+                      ).toString(),
+                    ),
+                    icon: const Icon(Icons.autorenew),
+                    label: const Text('Recibirlo cada cierto tiempo'),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Panel(
                   color: PetbfColors.mist,

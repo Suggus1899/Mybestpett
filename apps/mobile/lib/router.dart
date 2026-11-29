@@ -6,7 +6,9 @@ import 'core/providers.dart';
 import 'features/account/account_screen.dart';
 import 'features/account/addresses_screen.dart';
 import 'features/account/auth_screens.dart';
+import 'features/account/new_subscription_screen.dart';
 import 'features/account/points_screen.dart';
+import 'features/account/subscriptions_screen.dart';
 import 'features/animals/animal_screen.dart';
 import 'features/animals/animals_screen.dart';
 import 'features/cart/cart_screen.dart';
@@ -25,6 +27,7 @@ const protectedPrefixes = [
   '/pedidos',
   '/cuenta/direcciones',
   '/cuenta/puntos',
+  '/cuenta/suscripciones',
 ];
 
 /// Solo se aceptan rutas internas en `next` (evita redirecciones raras).
@@ -177,6 +180,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootKey,
         path: '/cuenta/puntos',
         builder: (_, _) => const PointsScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootKey,
+        path: '/cuenta/suscripciones',
+        builder: (_, _) => const SubscriptionsScreen(),
+        routes: [
+          GoRoute(
+            parentNavigatorKey: _rootKey,
+            path: 'nueva',
+            builder: (_, state) => NewSubscriptionScreen(
+              slug: state.uri.queryParameters['producto'] ?? '',
+              variantId: state.uri.queryParameters['presentacion'] ?? '',
+            ),
+          ),
+        ],
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

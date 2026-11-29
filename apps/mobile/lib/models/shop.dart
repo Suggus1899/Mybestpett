@@ -369,6 +369,9 @@ class PaymentMethod {
   final String instructions;
 }
 
+/// "PB-000123": el número de pedido con ceros a la izquierda.
+String orderCodeOf(int number) => 'PB-${'$number'.padLeft(6, '0')}';
+
 enum OrderStatus {
   pendingPayment,
   paymentReported,

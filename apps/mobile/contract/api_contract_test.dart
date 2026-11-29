@@ -30,6 +30,7 @@ import 'package:petbf/models/catalog.dart';
 import 'package:petbf/models/points.dart';
 import 'package:petbf/models/reviews.dart';
 import 'package:petbf/models/shop.dart';
+import 'package:petbf/models/subscriptions.dart';
 
 final baseUrl = Platform.environment['CONTRACT_API_URL'];
 final databaseUrl = Platform.environment['CONTRACT_DATABASE_URL'];
@@ -582,6 +583,126 @@ void main() {
       expect(back.items.first.reason, PointsReason.restored);
       expect(back.items.first.delta, 300);
     });
+
+    test(
+      'suscripciones: crear, cambiar, pausar, reanudar y cancelar',
+      () async {
+        final food = await api.product('croquetas-perro-adulto-pollo');
+        expect(food.subscribable, isTrue);
+        final variant = food.variants.firstWhere((v) => v.sku == 'NP-PA-3');
+        final cage = await api.product('jaula-mediana-aves');
+        expect(cage.subscribable, isFalse);
+
+        final address = (await api.addresses()).first;
+        final zone = (await api.shippingZones()).firstWhere(
+          (z) => z.states.contains(address.state),
+        );
+        final method = (await api.paymentMethods()).firstWhere(
+          (m) => m.currency == Currency.ves,
+        );
+        Future<Subscription> create({
+          String? variantId,
+          int quantity = 1,
+          int days = 30,
+        }) => api.createSubscription(
+          variantId: variantId ?? variant.id,
+          quantity: quantity,
+          intervalDays: days,
+          addressId: address.id,
+          shippingZoneId: zone.id,
+          paymentMethodId: method.id,
+        );
+
+        // Lo que la API rechaza, con su mensaje exacto.
+        expect((await api.subscriptions()).items, isEmpty);
+        var e = await failure(create(variantId: cage.variants.first.id));
+        expect(e.status, 400);
+        expect(e.message, 'Este producto no se ofrece con entrega recurrente');
+        e = await failure(create(quantity: 11));
+        expect(e.status, 400);
+        expect(e.message, 'La cantidad máxima es 10');
+        e = await failure(create(quantity: 0));
+        expect(e.message, 'La cantidad mínima es 1');
+        e = await failure(create(days: 6));
+        expect(e.message, 'Mínimo cada 7 días');
+        e = await failure(create(days: 91));
+        expect(e.message, 'Máximo cada 90 días');
+        expect((await api.subscriptions()).items, isEmpty);
+
+        // Crear también crea el primer pedido.
+        final sub = await create(quantity: 2, days: 14);
+        expect(sub.status, SubscriptionStatus.active);
+        expect(sub.quantity, 2);
+        expect(sub.intervalDays, 14);
+        expect(sub.variant.productSlug, 'croquetas-perro-adulto-pollo');
+        expect(sub.variant.priceUsdCents, variant.priceUsdCents);
+        expect(sub.todayUsdCents, variant.priceUsdCents * 2);
+        expect(sub.address!.id, address.id);
+        expect(sub.shippingZoneName, zone.name);
+        expect(sub.paymentMethodName, method.name);
+        expect(sub.lastError, isNull);
+        expect(sub.nextRunAt.isAfter(DateTime.now()), isTrue);
+        final first = sub.orders.single;
+        expect(first.status, OrderStatus.pendingPayment);
+        expect(first.code, startsWith('PB-'));
+        final order = await api.order(first.id);
+        expect(order.code, first.code);
+        expect(order.items.single.quantity, 2);
+        // Un pedido de suscripción da 24 horas para pagar.
+        expect(
+          order.paymentDueAt.difference(order.createdAt).inHours,
+          inInclusiveRange(23, 24),
+        );
+
+        e = await failure(create());
+        expect(e.status, 409);
+        expect(e.message, startsWith('Ya tienes una suscripción de este'));
+
+        final page = await api.subscriptions();
+        expect(page.total, 1);
+        expect(page.items.single.id, sub.id);
+
+        final changed = await api.updateSubscription(
+          sub.id,
+          quantity: 3,
+          intervalDays: 45,
+        );
+        expect(changed.quantity, 3);
+        expect(changed.intervalDays, 45);
+        e = await failure(
+          api.updateSubscription(sub.id, quantity: 11, intervalDays: 45),
+        );
+        expect(e.status, 400);
+
+        expect(
+          (await api.pauseSubscription(sub.id)).status,
+          SubscriptionStatus.paused,
+        );
+        e = await failure(api.pauseSubscription(sub.id));
+        expect(e.status, 409);
+        final resumed = await api.resumeSubscription(sub.id);
+        expect(resumed.status, SubscriptionStatus.active);
+        expect(resumed.failures, 0);
+        e = await failure(api.resumeSubscription(sub.id));
+        expect(e.status, 409);
+
+        final cancelled = await api.cancelSubscription(sub.id);
+        expect(cancelled.status, SubscriptionStatus.cancelled);
+        expect((await api.subscriptions()).items, isEmpty);
+        e = await failure(api.pauseSubscription(sub.id));
+        expect(e.status, 409);
+        expect(e.message, 'Esta suscripción ya está cancelada');
+        e = await failure(api.cancelSubscription('no-es-un-id'));
+        expect(e.status, 400);
+
+        // Cancelada, se puede volver a crear; y se libera el stock del pedido.
+        final again = await create();
+        expect(again.id, isNot(sub.id));
+        await api.cancelSubscription(again.id);
+        await api.cancelOrder(first.id);
+        await api.cancelOrder(again.orders.single.id);
+      },
+    );
 
     test('cerrar sesión revoca el token de renovación', () async {
       final refreshToken = store.tokens!.refreshToken;

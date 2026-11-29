@@ -1,4 +1,5 @@
 import 'json.dart';
+import 'shop.dart';
 
 /// Reglas del programa de puntos (las mismas de la API): 1 punto por cada
 /// dólar pagado en productos al recibir el pedido; 100 puntos valen 1 $ y se
@@ -75,7 +76,7 @@ class PointsEntry {
 
   /// "PB-000123", como en el resto de la tienda.
   String? get orderCode =>
-      orderNumber == null ? null : 'PB-${'$orderNumber'.padLeft(6, '0')}';
+      orderNumber == null ? null : orderCodeOf(orderNumber!);
 }
 
 /// Saldo y una página de movimientos.

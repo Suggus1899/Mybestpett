@@ -76,6 +76,13 @@ class AccountScreen extends ConsumerWidget {
             ),
             const Divider(),
             ListTile(
+              leading: const Icon(Icons.autorenew),
+              title: const Text('Mis suscripciones'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/cuenta/suscripciones'),
+            ),
+            const Divider(),
+            ListTile(
               leading: const Icon(Icons.location_on_outlined),
               title: const Text('Mis direcciones'),
               trailing: const Icon(Icons.chevron_right),

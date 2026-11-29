@@ -10,6 +10,7 @@ import 'package:petbf/models/json.dart';
 import 'package:petbf/models/points.dart';
 import 'package:petbf/models/reviews.dart';
 import 'package:petbf/models/shop.dart';
+import 'package:petbf/models/subscriptions.dart';
 import 'package:petbf/router.dart';
 
 import '../support/fake_backend.dart' hide Json;
@@ -1060,6 +1061,239 @@ void main() {
       expect(order.refundFor(1780), 1280);
       expect(order.refundFor(890), 640);
       expect(order.refundFor(0), 0);
+    });
+  });
+
+  group('suscripciones', () {
+    Future<Subscription> create({
+      int quantity = 2,
+      int intervalDays = 30,
+    }) async {
+      backend.productOfVariant('v-1kg')!['subscribable'] = true;
+      backend.addAddress('ana@petbf.com');
+      return api.createSubscription(
+        variantId: 'v-1kg',
+        quantity: quantity,
+        intervalDays: intervalDays,
+        addressId: 'ad-1',
+        shippingZoneId: 'z-caracas',
+        paymentMethodId: 'm-pm',
+      );
+    }
+
+    setUp(() => api.login(email: 'ana@petbf.com', password: 'secreta123'));
+
+    test('crear manda todos los campos y lee la suscripción', () async {
+      final sub = await create();
+      expect(lastBody('POST', '/subscriptions'), {
+        'variantId': 'v-1kg',
+        'quantity': 2,
+        'intervalDays': 30,
+        'addressId': 'ad-1',
+        'shippingZoneId': 'z-caracas',
+        'paymentMethodId': 'm-pm',
+      });
+      expect(sub.status, SubscriptionStatus.active);
+      expect(sub.quantity, 2);
+      expect(sub.intervalDays, 30);
+      expect(sub.variant.productName, 'Alimento seco adulto');
+      expect(sub.variant.name, '1 kg');
+      expect(sub.todayUsdCents, 2180);
+      expect(sub.address!.state, 'Distrito Capital');
+      expect(sub.shippingZoneName, 'Delivery Caracas');
+      expect(sub.paymentMethodName, 'Pago Móvil');
+      expect(sub.lastError, isNull);
+      expect(sub.orders.single.code, 'PB-000001');
+      expect(sub.orders.single.status, OrderStatus.pendingPayment);
+    });
+
+    test('lista solo las vivas y pagina', () async {
+      final sub = await create();
+      final page = await api.subscriptions(page: 1, pageSize: 5);
+      expect(
+        backend.called('GET', '/subscriptions').last.url.query,
+        contains('pageSize=5'),
+      );
+      expect(page.items.single.id, sub.id);
+      expect(page.total, 1);
+      await api.cancelSubscription(sub.id);
+      expect((await api.subscriptions()).items, isEmpty);
+    });
+
+    test('cambiar manda unidades y frecuencia', () async {
+      final sub = await create();
+      final changed = await api.updateSubscription(
+        sub.id,
+        quantity: 4,
+        intervalDays: 45,
+      );
+      expect(lastBody('PATCH', '/subscriptions/${sub.id}'), {
+        'quantity': 4,
+        'intervalDays': 45,
+      });
+      expect(changed.quantity, 4);
+      expect(changed.intervalDays, 45);
+    });
+
+    test('pausar, reanudar y cancelar usan su ruta', () async {
+      final sub = await create();
+      expect(
+        (await api.pauseSubscription(sub.id)).status,
+        SubscriptionStatus.paused,
+      );
+      expect(
+        (await api.resumeSubscription(sub.id)).status,
+        SubscriptionStatus.active,
+      );
+      expect(
+        (await api.cancelSubscription(sub.id)).status,
+        SubscriptionStatus.cancelled,
+      );
+      for (final a in ['pause', 'resume', 'cancel']) {
+        expect(
+          backend.called('POST', '/subscriptions/${sub.id}/$a'),
+          hasLength(1),
+        );
+      }
+    });
+
+    Matcher apiError(int status, Object message) => isA<ApiException>()
+        .having((e) => e.status, 'status', status)
+        .having((e) => e.message, 'message', message);
+
+    test('errores de la API llegan con su mensaje', () async {
+      final sub = await create();
+      await expectLater(
+        create(),
+        throwsA(apiError(409, startsWith('Ya tienes una suscripción'))),
+      );
+      await expectLater(
+        api.updateSubscription('nada', quantity: 1, intervalDays: 30),
+        throwsA(apiError(404, 'Suscripción no encontrada')),
+      );
+      await expectLater(
+        api.resumeSubscription(sub.id),
+        throwsA(apiError(409, startsWith('La suscripción cambió de estado'))),
+      );
+      await api.cancelSubscription(sub.id);
+      await expectLater(
+        api.pauseSubscription(sub.id),
+        throwsA(apiError(409, 'Esta suscripción ya está cancelada')),
+      );
+    });
+
+    test(
+      'rechaza valores fuera de rango y productos no suscribibles',
+      () async {
+        await create();
+        Future<Subscription> with_({
+          int q = 1,
+          int d = 30,
+          String v = 'v-3kg',
+        }) => api.createSubscription(
+          variantId: v,
+          quantity: q,
+          intervalDays: d,
+          addressId: 'ad-1',
+          shippingZoneId: 'z-caracas',
+          paymentMethodId: 'm-pm',
+        );
+        await expectLater(
+          with_(q: 11),
+          throwsA(apiError(400, 'La cantidad máxima es 10')),
+        );
+        await expectLater(
+          with_(q: 0),
+          throwsA(apiError(400, 'La cantidad mínima es 1')),
+        );
+        await expectLater(
+          with_(d: 6),
+          throwsA(apiError(400, 'Mínimo cada 7 días')),
+        );
+        await expectLater(
+          with_(d: 91),
+          throwsA(apiError(400, 'Máximo cada 90 días')),
+        );
+        await expectLater(
+          with_(v: 'v-mord'),
+          throwsA(
+            apiError(400, 'Este producto no se ofrece con entrega recurrente'),
+          ),
+        );
+      },
+    );
+
+    test('sin dirección: la suscripción llega con address nula', () {
+      final sub = Subscription.fromJson({
+        'id': 's',
+        'quantity': 1,
+        'intervalDays': 30,
+        'status': 'PAUSED',
+        'nextRunAt': '2026-12-01T10:00:00.000Z',
+        'failures': 3,
+        'lastError': 'Sin stock',
+        'variant': {
+          'id': 'v',
+          'name': '1 kg',
+          'priceUsdCents': 1000,
+          'product': {'name': 'P', 'slug': 'p'},
+        },
+        'address': null,
+        'shippingZone': {'id': 'z', 'name': 'Zona'},
+        'paymentMethod': {'id': 'm', 'name': 'Método'},
+        'orders': <Object?>[],
+      });
+      expect(sub.address, isNull);
+      expect(sub.status, SubscriptionStatus.paused);
+      expect(sub.lastError, 'Sin stock');
+      expect(sub.failures, 3);
+      expect(sub.orders, isEmpty);
+    });
+
+    test('un estado desconocido falla en vez de inventarse uno', () {
+      expect(
+        () => SubscriptionStatus.fromApi('SUSPENDIDA'),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('el producto trae si es suscribible', () async {
+      expect((await api.product('alimento-seco-adulto')).subscribable, isFalse);
+      backend.productOfVariant('v-1kg')!['subscribable'] = true;
+      expect((await api.product('alimento-seco-adulto')).subscribable, isTrue);
+    });
+
+    test('validateSubscription y las etiquetas de frecuencia', () {
+      expect(validateSubscription(quantity: 1, intervalDays: 7), isNull);
+      expect(validateSubscription(quantity: 10, intervalDays: 90), isNull);
+      expect(
+        validateSubscription(quantity: 0, intervalDays: 30),
+        'La cantidad mínima es 1',
+      );
+      expect(
+        validateSubscription(quantity: 11, intervalDays: 30),
+        'La cantidad máxima es 10',
+      );
+      expect(
+        validateSubscription(quantity: 1, intervalDays: 6),
+        'Mínimo cada 7 días',
+      );
+      expect(
+        validateSubscription(quantity: 1, intervalDays: 91),
+        'Máximo cada 90 días',
+      );
+      expect(subscriptionIntervals.map(intervalLabel), [
+        'Cada 2 semanas',
+        'Cada mes',
+        'Cada mes y medio',
+        'Cada 2 meses',
+      ]);
+      expect(intervalLabel(20), 'Cada 20 días');
+      for (final d in subscriptionIntervals) {
+        expect(validateSubscription(quantity: 1, intervalDays: d), isNull);
+      }
+      expect(orderCodeOf(7), 'PB-000007');
+      expect(orderCodeOf(1234567), 'PB-1234567');
     });
   });
 

@@ -180,6 +180,11 @@ class FakeBackend {
     return entry;
   }
 
+  /// Suscripciones: id, _owner, variantId, quantity, intervalDays, addressId,
+  /// shippingZoneId, paymentMethodId, status, nextRunAt, failures, lastError.
+  final subscriptions = <Json>[];
+  int _subscriptionCounter = 0;
+
   /// Reseñas: id, productId, email, rating, title, body, status,
   /// hiddenReason, createdAt.
   final reviews = <Json>[];
@@ -323,10 +328,12 @@ class FakeBackend {
     required List<Json> variants,
     bool returnable = true,
     bool active = true,
+    bool subscribable = false,
   }) => {
     'id': id,
     'name': name,
     'slug': slug,
+    'subscribable': subscribable,
     'category': category,
     'species': species,
     'isReturnable': returnable,
@@ -619,6 +626,9 @@ class FakeBackend {
       });
     }
     if (m == 'GET' && path == '/payment-methods') return _json(200, methods);
+    if (segments.isNotEmpty && segments[0] == 'subscriptions') {
+      return _subscriptionRoutes(m, segments, r);
+    }
 
     // Carrito
     if (segments.isNotEmpty && segments[0] == 'cart') {
@@ -1041,6 +1051,7 @@ class FakeBackend {
     'species': p['species'],
     'isReturnable': p['isReturnable'],
     'isActive': p['isActive'],
+    'subscribable': p['subscribable'] ?? false,
     'category': _category(p['category']! as String),
     'brand': null,
     'images': <Json>[],
@@ -1475,6 +1486,325 @@ class FakeBackend {
       addPoints(email, -points, reason: 'REDEEMED', order: order);
     }
     return _json(201, _public(order));
+  }
+
+  // ---------- Suscripciones (misma lógica que la API) ----------
+
+  /// La suscripción como la devuelve la API (para respuestas a medida).
+  Json presentSubscriptionForTest(Json s) => _presentSubscription(s);
+
+  Json _presentSubscription(Json s) {
+    final v = variantById(s['variantId']! as String)!;
+    final p = productOfVariant(s['variantId']! as String)!;
+    final address = (addresses[s['_owner']] ?? [])
+        .where((a) => a['id'] == s['addressId'])
+        .firstOrNull;
+    final zone = zones.firstWhere((z) => z['id'] == s['shippingZoneId']);
+    final method = methods.firstWhere((x) => x['id'] == s['paymentMethodId']);
+    final mine = orders
+        .where((o) => o['subscriptionId'] == s['id'])
+        .toList()
+        .reversed
+        .take(3);
+    return {
+      'id': s['id'],
+      'userId': 'u-${s['_owner']}',
+      'variantId': s['variantId'],
+      'quantity': s['quantity'],
+      'intervalDays': s['intervalDays'],
+      'addressId': address?['id'],
+      'shippingZoneId': s['shippingZoneId'],
+      'paymentMethodId': s['paymentMethodId'],
+      'status': s['status'],
+      'nextRunAt': s['nextRunAt'],
+      'failures': s['failures'],
+      'lastError': s['lastError'],
+      'cancelledAt': null,
+      'createdAt': s['createdAt'],
+      'variant': {
+        'id': v['id'],
+        'sku': v['sku'],
+        'name': v['name'],
+        'priceUsdCents': v['priceUsdCents'],
+        'stock': v['stock'],
+        'isActive': v['isActive'],
+        'product': {
+          'name': p['name'],
+          'slug': p['slug'],
+          'isActive': p['isActive'],
+          'subscribable': p['subscribable'] ?? false,
+          'images': <Json>[],
+        },
+      },
+      'address': address == null
+          ? null
+          : {
+              'id': address['id'],
+              'recipientName': address['recipientName'],
+              'line1': address['line1'],
+              'city': address['city'],
+              'state': address['state'],
+            },
+      'shippingZone': {'id': zone['id'], 'name': zone['name']},
+      'paymentMethod': {'id': method['id'], 'name': method['name']},
+      'orders': [
+        for (final o in mine)
+          {
+            'id': o['id'],
+            'number': o['number'],
+            'status': o['status'],
+            'totalUsdCents': o['totalUsdCents'],
+            'createdAt': o['createdAt'],
+          },
+      ],
+    };
+  }
+
+  Json _ownSubscription(String email, String id) {
+    final found = subscriptions
+        .where((s) => s['id'] == id && s['_owner'] == email)
+        .firstOrNull;
+    if (found == null) throw const _HttpError(404, 'Suscripción no encontrada');
+    if (found['status'] == 'CANCELLED') {
+      throw const _HttpError(409, 'Esta suscripción ya está cancelada');
+    }
+    return found;
+  }
+
+  void _checkSubscriptionValues(Json body, {required bool partial}) {
+    final q = body['quantity'];
+    final d = body['intervalDays'];
+    if (partial && body.isEmpty) {
+      throw const _HttpError(400, ['No hay cambios']);
+    }
+    if (q != null || !partial) {
+      if (q is! int) {
+        throw const _HttpError(400, [
+          'quantity: La cantidad debe ser un número entero',
+        ]);
+      }
+      if (q < 1) {
+        throw const _HttpError(400, ['quantity: La cantidad mínima es 1']);
+      }
+      if (q > 10) {
+        throw const _HttpError(400, ['quantity: La cantidad máxima es 10']);
+      }
+    }
+    if (d != null || !partial) {
+      if (d is! int) {
+        throw const _HttpError(400, [
+          'intervalDays: Los días deben ser un número entero',
+        ]);
+      }
+      if (d < 7) {
+        throw const _HttpError(400, ['intervalDays: Mínimo cada 7 días']);
+      }
+      if (d > 90) {
+        throw const _HttpError(400, ['intervalDays: Máximo cada 90 días']);
+      }
+    }
+  }
+
+  void _checkDelivery(
+    String email,
+    Object? addressId,
+    Object? zoneId,
+    Object? methodId,
+  ) {
+    final address = (addresses[email] ?? [])
+        .where((a) => a['id'] == addressId)
+        .firstOrNull;
+    if (address == null) throw const _HttpError(404, 'Dirección no encontrada');
+    final zone = zones.where((z) => z['id'] == zoneId).firstOrNull;
+    if (zone == null) {
+      throw const _HttpError(400, 'Zona de envío no disponible');
+    }
+    if (!(zone['states']! as List).contains(address['state'])) {
+      throw _HttpError(
+        400,
+        'La zona «${zone['name']}» no llega a ${address['state']}',
+      );
+    }
+    if (!methods.any((x) => x['id'] == methodId)) {
+      throw const _HttpError(400, 'Método de pago no disponible');
+    }
+  }
+
+  http.Response _subscriptionRoutes(
+    String m,
+    List<String> segments,
+    http.Request r,
+  ) {
+    final email = _auth(r);
+    if (segments.length == 1) {
+      if (m == 'GET') {
+        final mine = subscriptions
+            .where((s) => s['_owner'] == email && s['status'] != 'CANCELLED')
+            .toList()
+            .reversed
+            .map(_presentSubscription)
+            .toList();
+        return _paged(mine, {'pageSize': '20', ...r.url.queryParameters});
+      }
+      if (m == 'POST') return _createSubscription(email, _body(r));
+    }
+    if (segments.length == 2 && m == 'GET') {
+      final found = subscriptions
+          .where((s) => s['id'] == segments[1] && s['_owner'] == email)
+          .firstOrNull;
+      if (found == null) {
+        throw const _HttpError(404, 'Suscripción no encontrada');
+      }
+      return _json(200, _presentSubscription(found));
+    }
+    if (segments.length == 2 && m == 'PATCH') {
+      final sub = _ownSubscription(email, segments[1]);
+      final body = _body(r);
+      _checkSubscriptionValues(body, partial: true);
+      sub['quantity'] = body['quantity'] ?? sub['quantity'];
+      sub['intervalDays'] = body['intervalDays'] ?? sub['intervalDays'];
+      return _json(200, _presentSubscription(sub));
+    }
+    if (segments.length == 3 && m == 'POST') {
+      final sub = _ownSubscription(email, segments[1]);
+      void from(List<String> allowed) {
+        if (!allowed.contains(sub['status'])) {
+          throw const _HttpError(
+            409,
+            'La suscripción cambió de estado; recarga e inténtalo de nuevo',
+          );
+        }
+      }
+
+      switch (segments[2]) {
+        case 'pause':
+          from(['ACTIVE']);
+          sub['status'] = 'PAUSED';
+        case 'resume':
+          from(['PAUSED']);
+          sub['status'] = 'ACTIVE';
+          sub['failures'] = 0;
+          sub['lastError'] = null;
+          sub['nextRunAt'] = now.add(const Duration(days: 1)).toIso8601String();
+        case 'cancel':
+          from(['ACTIVE', 'PAUSED']);
+          sub['status'] = 'CANCELLED';
+        default:
+          throw _HttpError(404, 'Cannot $m /${segments.join('/')}');
+      }
+      return _json(201, _presentSubscription(sub));
+    }
+    throw _HttpError(404, 'Cannot $m /${segments.join('/')}');
+  }
+
+  http.Response _createSubscription(String email, Json body) {
+    _checkSubscriptionValues(body, partial: false);
+    final variant = body['variantId'] is String
+        ? variantById(body['variantId']! as String)
+        : null;
+    final product = variant == null
+        ? null
+        : productOfVariant(variant['id']! as String);
+    if (variant == null ||
+        variant['isActive'] != true ||
+        product!['isActive'] != true ||
+        product['subscribable'] != true) {
+      throw const _HttpError(
+        400,
+        'Este producto no se ofrece con entrega recurrente',
+      );
+    }
+    _checkDelivery(
+      email,
+      body['addressId'],
+      body['shippingZoneId'],
+      body['paymentMethodId'],
+    );
+    if (subscriptions.any(
+      (s) =>
+          s['_owner'] == email &&
+          s['variantId'] == variant['id'] &&
+          s['status'] != 'CANCELLED',
+    )) {
+      throw const _HttpError(
+        409,
+        'Ya tienes una suscripción de este producto: cámbiala o cancélala primero',
+      );
+    }
+    final quantity = body['quantity']! as int;
+    if (quantity > (variant['stock']! as int)) {
+      throw _HttpError(
+        409,
+        'Solo hay ${variant['stock']} disponibles de ${product['name']}',
+      );
+    }
+    // El primer pedido sale por el mismo camino del checkout, sin tocar el
+    // carrito de la persona.
+    final savedCart = {...?carts[email]};
+    carts[email] = {variant['id']! as String: quantity};
+    final Json order;
+    try {
+      _checkout(email, {
+        'addressId': body['addressId'],
+        'shippingZoneId': body['shippingZoneId'],
+        'paymentMethodId': body['paymentMethodId'],
+        'acceptTerms': true,
+      });
+      order = orders.last;
+    } finally {
+      carts[email] = savedCart;
+    }
+    _subscriptionCounter++;
+    final sub = <String, Object?>{
+      'id': 'sub-$_subscriptionCounter',
+      '_owner': email,
+      'variantId': variant['id'],
+      'quantity': quantity,
+      'intervalDays': body['intervalDays'],
+      'addressId': body['addressId'],
+      'shippingZoneId': body['shippingZoneId'],
+      'paymentMethodId': body['paymentMethodId'],
+      'status': 'ACTIVE',
+      'nextRunAt': now
+          .add(Duration(days: body['intervalDays']! as int))
+          .toIso8601String(),
+      'failures': 0,
+      'lastError': null,
+      'createdAt': now.toIso8601String(),
+    };
+    subscriptions.add(sub);
+    order['subscriptionId'] = sub['id'];
+    // Un pedido de suscripción se paga con más plazo.
+    order['paymentDueAt'] = now
+        .add(const Duration(hours: 24))
+        .toIso8601String();
+    return _json(201, _presentSubscription(sub));
+  }
+
+  /// Crea una suscripción (y su primer pedido) para probar la lista. Marca el
+  /// producto como suscribible.
+  Json seedSubscription(
+    String email, {
+    String variantId = 'v-1kg',
+    int quantity = 1,
+    int intervalDays = 30,
+    String status = 'ACTIVE',
+    String? lastError,
+  }) {
+    if ((addresses[email] ?? []).isEmpty) addAddress(email);
+    productOfVariant(variantId)!['subscribable'] = true;
+    _createSubscription(email, {
+      'variantId': variantId,
+      'quantity': quantity,
+      'intervalDays': intervalDays,
+      'addressId': addresses[email]!.last['id'],
+      'shippingZoneId': 'z-caracas',
+      'paymentMethodId': 'm-pm',
+    });
+    final sub = subscriptions.last;
+    sub['status'] = status;
+    sub['lastError'] = lastError;
+    return sub;
   }
 
   /// Añade un pedido ya hecho (para probar estados).

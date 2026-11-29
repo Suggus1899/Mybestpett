@@ -186,6 +186,7 @@ class ProductDetail {
     required this.images,
     required this.variants,
     this.rating = const Rating(),
+    this.subscribable = false,
   });
 
   factory ProductDetail.fromJson(Json json) => ProductDetail(
@@ -201,9 +202,13 @@ class ProductDetail {
     images: asList(json['images'], ImageRef.fromJson),
     variants: asList(json['variants'], Variant.fromJson),
     rating: Rating.of(json),
+    subscribable: json['subscribable'] == true,
   );
 
   final Rating rating;
+
+  /// Si se puede recibir cada cierto tiempo (alimento y arena).
+  final bool subscribable;
 
   final String id;
   final String name;
