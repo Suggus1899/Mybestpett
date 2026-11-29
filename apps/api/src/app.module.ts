@@ -20,6 +20,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RatesModule } from './rates/rates.module.js';
 import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
+import { AdoptionsModule } from './adoptions/adoptions.module.js';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { StoreModule } from './store/store.module.js';
@@ -52,6 +53,7 @@ import { UsersModule } from './users/users.module.js';
     PromotionsModule,
     LoyaltyModule,
     SubscriptionsModule,
+    AdoptionsModule,
   ],
   controllers: [HealthController],
   providers: [

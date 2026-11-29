@@ -46,6 +46,9 @@ async function Account() {
         <Link href="/cuenta/suscripciones" className="font-bold text-petbf hover:underline">
           Mis suscripciones
         </Link>
+        <Link href="/cuenta/adopciones" className="font-bold text-petbf hover:underline">
+          Mis adopciones
+        </Link>
         {user.twoFactor.available && (
           <Link href="/cuenta/seguridad" className="font-bold text-petbf hover:underline">
             Verificación en dos pasos: {user.twoFactor.enabled ? 'activa' : 'sin activar'}

@@ -78,6 +78,37 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  // Avisa a quien pidió adoptar si su solicitud se aprobó o se rechazó.
+  async adoptionDecision(
+    db: Db,
+    userId: string,
+    animalName: string,
+    decision: { approved: true } | { approved: false; reason: string },
+  ) {
+    const user = await db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true, firstName: true },
+    });
+    const web = this.config.get('WEB_URL', { infer: true }).replace(/\/$/, '');
+    await this.enqueue(
+      db,
+      user.email,
+      decision.approved
+        ? templates.adoptionApproved(
+            user.firstName,
+            animalName,
+            `${web}/cuenta/adopciones`,
+          )
+        : templates.adoptionRejected(
+            user.firstName,
+            animalName,
+            decision.reason,
+            `${web}/animales?tipo=adopcion`,
+          ),
+      decision.approved ? 'adoption.approved' : 'adoption.rejected',
+    );
+  }
+
   // Avisa al cliente del cambio de estado de su pedido.
   async orderEvent(
     db: Db,

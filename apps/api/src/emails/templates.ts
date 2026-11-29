@@ -83,6 +83,23 @@ export const templates = {
     subject: `Pausamos tu suscripción de ${productName}`,
     text: `Hola, ${firstName}:\n\nNo pudimos crear tus últimos pedidos de ${productName} y pausamos la suscripción. Motivo: ${reason}\n\nCuando lo resuelvas, reanúdala desde Mis suscripciones: ${url}${sign}`,
   }),
+  adoptionApproved: (
+    firstName: string,
+    animalName: string,
+    url: string,
+  ): Email => ({
+    subject: `Aprobamos tu solicitud para adoptar a ${animalName}`,
+    text: `Hola, ${firstName}:\n\n¡Buenas noticias! Aprobamos tu solicitud para adoptar a ${animalName} y lo dejamos reservado para ti. El equipo de adopciones te contactará para coordinar la entrega.\n\nPuedes ver el estado aquí: ${url}${sign}`,
+  }),
+  adoptionRejected: (
+    firstName: string,
+    animalName: string,
+    reason: string,
+    url: string,
+  ): Email => ({
+    subject: `Sobre tu solicitud para adoptar a ${animalName}`,
+    text: `Hola, ${firstName}:\n\nGracias por querer adoptar a ${animalName}. Esta vez no podemos continuar con tu solicitud. Motivo: ${reason}\n\nPuedes ver otros animales que buscan hogar: ${url}${sign}`,
+  }),
   paymentVerified: (o: OrderInfo): Email => ({
     subject: `Pedido ${o.code}: pago confirmado`,
     text: body(

@@ -31,6 +31,7 @@ const fields = z.object({
   priceUsdCents: usdCentsSchema.nullable().optional(),
   isVaccinated: z.boolean(),
   isSterilized: z.boolean(),
+  shelterId: z.uuid('Id inválido').nullable().optional(),
 });
 
 // En venta exige precio; en adopción no se cobra precio de venta.

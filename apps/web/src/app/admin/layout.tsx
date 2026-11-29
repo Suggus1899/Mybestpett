@@ -18,6 +18,8 @@ const links = [
   { href: '/admin/devoluciones', label: 'Devoluciones' },
   { href: '/admin/resenas', label: 'Reseñas' },
   { href: '/admin/promociones', label: 'Promociones' },
+  { href: '/admin/adopciones', label: 'Adopciones' },
+  { href: '/admin/refugios', label: 'Refugios' },
   { href: '/admin/inventario', label: 'Inventario' },
   { href: '/admin/ajustes', label: 'Ajustes' },
 ];
