@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { Picture, Price } from '@/components/catalog';
+import { ButtonLink } from '@/components/ui';
 import { api, speciesLabel, type Animal } from '@/lib/api';
 
 const sexLabel: Record<Animal['sex'], string> = {
@@ -76,11 +77,22 @@ async function AnimalDetail({ params }: { params: Promise<{ slug: string }> }) {
             ))}
           </dl>
           <p className="whitespace-pre-line">{animal.description}</p>
-          <p className="rounded-[var(--radius-field)] bg-petbf-soft p-4 text-sm">
-            {animal.listingType === 'ADOPTION'
-              ? 'Las solicitudes de adopción se abren en la próxima versión.'
-              : 'La reserva y el pago se abren en la próxima versión.'}
-          </p>
+          {animal.listingType === 'ADOPTION' && animal.shelter && (
+            <p className="text-sm text-slate">
+              Viene del refugio {animal.shelter.name} ({animal.shelter.city}, {animal.shelter.state}).
+            </p>
+          )}
+          {animal.listingType === 'ADOPTION' ? (
+            animal.status === 'AVAILABLE' && (
+              <ButtonLink href={`/animales/${animal.slug}/adoptar`} className="self-start" aria-label={`Quiero adoptar a ${animal.name}`}>
+                Quiero adoptarlo
+              </ButtonLink>
+            )
+          ) : (
+            <p className="rounded-[var(--radius-field)] bg-petbf-soft p-4 text-sm">
+              La reserva y el pago se abren en la próxima versión.
+            </p>
+          )}
         </div>
       </div>
     </>

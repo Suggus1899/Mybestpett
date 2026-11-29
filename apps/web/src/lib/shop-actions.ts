@@ -517,3 +517,93 @@ export async function updateSubscriptionAction(_prev: ActionState, formData: For
   revalidatePath('/cuenta/suscripciones');
   return { ok: 'Cambios guardados' };
 }
+
+// ---------- Adopción ----------
+
+const yes = (formData: FormData, name: string) => text(formData, name) === 'true';
+
+export async function createAdoptionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const keys = ['animalId', 'phone', 'housingType', 'isOwner', 'landlordAllowsPets', 'hasYard', 'householdSize', 'hasOtherPets', 'otherPetsDetail', 'experience', 'motivation', 'hoursAlonePerDay'];
+  const fields = Object.fromEntries(keys.map((k) => [k, text(formData, k)]));
+  const isOwner = yes(formData, 'isOwner');
+  const hasOtherPets = yes(formData, 'hasOtherPets');
+  const result = await call('POST', '/adoptions', {
+    animalId: fields.animalId,
+    phone: fields.phone,
+    housingType: fields.housingType,
+    isOwner,
+    landlordAllowsPets: isOwner || !fields.landlordAllowsPets ? null : yes(formData, 'landlordAllowsPets'),
+    hasYard: yes(formData, 'hasYard'),
+    householdSize: Number(fields.householdSize),
+    hasOtherPets,
+    otherPetsDetail: hasOtherPets ? fields.otherPetsDetail : null,
+    experience: fields.experience,
+    motivation: fields.motivation,
+    hoursAlonePerDay: Number(fields.hoursAlonePerDay),
+    agreesToFollowUp: formData.get('agreesToFollowUp') === 'on',
+  }, '/cuenta/adopciones');
+  if (!result.ok) return { error: result.error, fields };
+  revalidatePath('/', 'layout');
+  redirect('/cuenta/adopciones');
+}
+
+export async function withdrawAdoptionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const result = await call('POST', `/adoptions/${encodeURIComponent(text(formData, 'id'))}/withdraw`, undefined, '/cuenta/adopciones');
+  if (!result.ok) return { error: result.error };
+  revalidatePath('/cuenta/adopciones');
+  return { ok: 'Solicitud retirada' };
+}
+
+// La persona que adoptó (o el equipo, con `staff`) registra cómo va el animal.
+export async function reportFollowUpAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const id = encodeURIComponent(text(formData, 'id'));
+  const staff = text(formData, 'staff') === '1';
+  const fields = { wellbeing: text(formData, 'wellbeing'), note: text(formData, 'note') };
+  const result = await call(
+    'POST',
+    staff ? `/manage/adoption-followups/${id}/complete` : `/adoptions/followups/${id}/report`,
+    fields,
+    staff ? '/admin/adopciones' : '/cuenta/adopciones',
+  );
+  if (!result.ok) return { error: result.error, fields };
+  revalidatePath(staff ? '/admin/adopciones' : '/cuenta/adopciones');
+  return { ok: 'Seguimiento registrado' };
+}
+
+export async function manageAdoptionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const id = text(formData, 'id');
+  const action = text(formData, 'action');
+  if (!['review', 'approve', 'reject', 'complete'].includes(action)) return { error: 'Acción no válida' };
+  const reason = text(formData, 'reason');
+  const result = await call(
+    'POST',
+    `/manage/adoptions/${encodeURIComponent(id)}/${action}`,
+    action === 'reject' ? { reason } : undefined,
+    '/admin/adopciones',
+  );
+  if (!result.ok) return { error: result.error, fields: { reason } };
+  revalidatePath('/admin/adopciones');
+  return { ok: { review: 'En evaluación', approve: 'Aprobada: el animal quedó reservado', reject: 'Rechazada', complete: 'Entrega registrada: se agendaron los seguimientos' }[action] };
+}
+
+export async function saveShelterAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const id = text(formData, 'id');
+  const keys = ['name', 'city', 'state', 'contactName', 'email', 'phone', 'notes'];
+  const fields = Object.fromEntries(keys.map((k) => [k, text(formData, k)]));
+  const body: Record<string, unknown> = {
+    name: fields.name,
+    city: fields.city,
+    state: fields.state,
+    contactName: fields.contactName || null,
+    email: fields.email || null,
+    phone: fields.phone || null,
+    notes: fields.notes || null,
+    ...(id && { isActive: formData.get('isActive') === 'on' }),
+  };
+  const result = id
+    ? await call('PATCH', `/manage/shelters/${encodeURIComponent(id)}`, body, '/admin/refugios')
+    : await call('POST', '/manage/shelters', body, '/admin/refugios');
+  if (!result.ok) return { error: result.error, fields };
+  revalidatePath('/admin/refugios');
+  return { ok: id ? 'Refugio actualizado' : 'Refugio creado' };
+}

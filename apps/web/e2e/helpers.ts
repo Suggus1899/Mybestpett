@@ -86,9 +86,30 @@ export async function createProduct(priceUsdCents: number, stock = 10, subscriba
   return { name: product.name as string, slug: product.slug as string, sku };
 }
 
+// Animal en adopción propio de cada prueba. Se retira al terminar.
+const createdAnimals: string[] = [];
+export async function createAdoptionAnimal() {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const animal = await post(
+    '/manage/animals',
+    {
+      name: `Canelo ${id}`,
+      listingType: 'ADOPTION',
+      species: 'DOG',
+      description: 'Perro de prueba que busca hogar',
+    },
+    await admin(),
+  );
+  createdAnimals.push(animal.id);
+  return { id: animal.id as string, name: animal.name as string, slug: animal.slug as string };
+}
+
 // Al terminar, se retiran de la tienda y del inventario para no ensuciar el
 // catálogo que revisan las otras pruebas.
 export async function retireTestProducts() {
+  for (const id of createdAnimals.splice(0)) {
+    await post(`/manage/animals/${id}`, { status: 'UNAVAILABLE' }, await admin(), 'PATCH');
+  }
   for (const id of created.splice(0)) {
     await post(`/manage/products/${id}`, { isActive: false }, await admin(), 'PATCH');
   }

@@ -31,6 +31,7 @@ const rolesFor: Record<AnimalListingType, Role[]> = {
 
 const include = {
   images: { orderBy: { sortOrder: 'asc' }, select: { url: true, alt: true } },
+  shelter: { select: { name: true, city: true, state: true } },
 } satisfies Prisma.AnimalInclude;
 
 // Solo especies domésticas: la fauna silvestre protegida no se publica.
@@ -41,6 +42,24 @@ function assertLiveSpecies(
 ) {
   const problem = liveSpeciesProblem(species, breed, listingType);
   if (problem) throw new BadRequestException(problem);
+}
+
+// Un refugio aliado solo se asigna a animales en adopción y debe estar activo.
+async function assertShelter(
+  db: Pick<Prisma.TransactionClient, 'shelter'>,
+  shelterId: string | null | undefined,
+  listingType: AnimalListingType,
+) {
+  if (!shelterId) return;
+  if (listingType !== 'ADOPTION') {
+    throw new BadRequestException(
+      'Solo los animales en adopción pueden venir de un refugio',
+    );
+  }
+  const shelter = await db.shelter.findUnique({ where: { id: shelterId } });
+  if (!shelter?.isActive) {
+    throw new BadRequestException('Refugio no encontrado o inactivo');
+  }
 }
 
 @Injectable()
@@ -85,6 +104,7 @@ export class AnimalsService {
     assertLiveSpecies(dto.species, dto.breed, dto.listingType);
     const { images, ...fields } = dto;
     return this.prisma.$transaction(async (tx) => {
+      await assertShelter(tx, fields.shelterId, dto.listingType);
       const animal = await tx.animal.create({
         data: {
           ...fields,
@@ -136,6 +156,9 @@ export class AnimalsService {
         );
       }
 
+      if (dto.shelterId) {
+        await assertShelter(tx, dto.shelterId, before.listingType);
+      }
       const { images, ...fields } = dto;
       if (images) {
         await tx.animalImage.deleteMany({ where: { animalId: id } });

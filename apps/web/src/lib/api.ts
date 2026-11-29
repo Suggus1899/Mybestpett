@@ -126,6 +126,7 @@ export interface Animal {
   isVaccinated: boolean;
   isSterilized: boolean;
   images: Image[];
+  shelter?: { name: string; city: string; state: string } | null;
 }
 
 export interface Rates {
@@ -199,6 +200,74 @@ export interface PointsSummary extends Page<{
 }> {
   balance: number;
   valueUsdCents: number;
+}
+
+export type AdoptionStatus = 'PENDING' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'COMPLETED';
+export type Wellbeing = 'GOOD' | 'NEEDS_ATTENTION' | 'PROBLEM';
+
+export interface AdoptionFollowUp {
+  id: string;
+  afterDays: number;
+  dueAt: string;
+  status: 'PENDING' | 'DONE';
+  wellbeing: Wellbeing | null;
+  note: string | null;
+  doneAt: string | null;
+  isDue?: boolean; // solo en las rutas del cliente
+}
+
+export interface AdoptionApplication {
+  id: string;
+  status: AdoptionStatus;
+  phone: string;
+  housingType: 'HOUSE' | 'APARTMENT' | 'FARM' | 'OTHER';
+  isOwner: boolean;
+  landlordAllowsPets: boolean | null;
+  hasYard: boolean;
+  householdSize: number;
+  hasOtherPets: boolean;
+  otherPetsDetail: string | null;
+  experience: string;
+  motivation: string;
+  hoursAlonePerDay: number;
+  reviewNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  completedAt: string | null;
+  animal: {
+    id: string;
+    name: string;
+    slug: string;
+    species: Species;
+    status: Animal['status'];
+    images: Image[];
+    shelter: { name: string; city: string; state: string } | null;
+  };
+  followUps: AdoptionFollowUp[];
+  // Solo en las rutas del equipo.
+  applicant?: { id: string; email: string; firstName: string; lastName: string };
+  reviewedBy?: { firstName: string; lastName: string } | null;
+}
+
+export interface FollowUpRow extends AdoptionFollowUp {
+  application: {
+    id: string;
+    phone: string;
+    animal: { name: string; slug: string };
+    applicant: { firstName: string; lastName: string; email: string };
+  };
+}
+
+export interface Shelter {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  contactName: string | null;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  isActive: boolean;
 }
 
 export type SubscriptionStatus = 'ACTIVE' | 'PAUSED' | 'CANCELLED';
@@ -524,6 +593,10 @@ export const api = {
     return { error: typeof msg === 'string' ? msg.replace(/^[a-zA-Z.]+: /, '') : 'Ese cupón no aplica' };
   },
   combos: () => get<Combo[]>('/combos'),
+  myAdoptions: (params: Params) => get<Page<AdoptionApplication>>(`/adoptions${qs(params)}`, true),
+  manageAdoptions: (params: Params) => get<Page<AdoptionApplication>>(`/manage/adoptions${qs(params)}`, true),
+  manageFollowUps: (params: Params) => get<Page<FollowUpRow>>(`/manage/adoption-followups${qs(params)}`, true),
+  manageShelters: () => get<Shelter[]>('/manage/shelters', true),
   mySubscriptions: (params: Params) => get<Page<Subscription>>(`/subscriptions${qs(params)}`, true),
   points: (params: Params) => get<PointsSummary>(`/points${qs(params)}`, true),
   manageCombos: (params: Params) => get<Page<ComboRow>>(`/manage/combos${qs(params)}`, true),
